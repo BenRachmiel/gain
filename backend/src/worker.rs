@@ -260,7 +260,7 @@ async fn process_track(state: &AppState, job_id: &str, track: &Track, target_dir
                 tracing::warn!(job_id, "Tagging failed for {title}: {e}");
             }
 
-            match crate::lyrics::fetch_lyrics(title, artist, album).await {
+            match crate::lyrics::fetch_lyrics(title, artist, album, duration_s).await {
                 Some(sylt) => {
                     if let Err(e) = crate::tagging::embed_lyrics(&mp3_path, &sylt) {
                         tracing::warn!(job_id, "Lyrics embed failed for {title}: {e}");
