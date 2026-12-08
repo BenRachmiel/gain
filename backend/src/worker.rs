@@ -256,27 +256,22 @@ async fn process_track(state: &AppState, job_id: &str, track: &Track, target_dir
             // Tag + lyrics
             let artist = &track.artist;
             let album = &track.album;
-            if let Err(e) = crate::tagging::tag_mp3(&mp3_path, title, artist, album, idx, total, disc, total_discs) {
+            let lyrics = crate::lyrics::fetch_lyrics(title, artist, album, duration_s).await;
+            let tags = crate::tagging::TrackTags {
+                title,
+                artist,
+                album,
+                track_number: idx,
+                track_total: total,
+                disc_number: disc,
+                disc_total: total_discs,
+                lyrics: lyrics.as_deref(),
+                cover: cover_data.map(Vec::as_slice),
+            };
+            if let Err(e) = crate::tagging::tag_mp3(&mp3_path, &tags) {
                 tracing::warn!(job_id, "Tagging failed for {title}: {e}");
-            }
-
-            match crate::lyrics::fetch_lyrics(title, artist, album, duration_s).await {
-                Some(sylt) => {
-                    if let Err(e) = crate::tagging::embed_lyrics(&mp3_path, &sylt) {
-                        tracing::warn!(job_id, "Lyrics embed failed for {title}: {e}");
-                    } else {
-                        tracing::info!(job_id, "Lyrics embedded: {title}");
-                    }
-                }
-                None => {
-                    tracing::debug!(job_id, "No lyrics found: {title}");
-                }
-            }
-
-            if let Some(cover) = cover_data {
-                if let Err(e) = crate::tagging::embed_cover_art(&mp3_path, cover, "image/jpeg") {
-                    tracing::warn!(job_id, "Cover art embed failed for {title}: {e}");
-                }
+            } else if lyrics.is_some() {
+                tracing::info!(job_id, "Lyrics embedded: {title}");
             }
 
             {
