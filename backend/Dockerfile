@@ -18,12 +18,12 @@ RUN curl -L https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz | tar xJ --strip-com
       --cc=musl-gcc \
       --disable-everything --disable-programs --disable-doc --disable-network --disable-autodetect \
       --enable-small \
-      --enable-decoder=flac --enable-decoder=opus --enable-decoder=vorbis --enable-decoder=aac \
+      --enable-decoder=flac --enable-decoder=opus --enable-decoder=vorbis --enable-decoder=aac --enable-decoder=mp3float \
       --enable-encoder=libmp3lame \
-      --enable-demuxer=flac --enable-demuxer=ogg --enable-demuxer=matroska --enable-demuxer=mov --enable-demuxer=aac \
+      --enable-demuxer=flac --enable-demuxer=ogg --enable-demuxer=matroska --enable-demuxer=mov --enable-demuxer=aac --enable-demuxer=mp3 \
       --enable-muxer=mp3 \
-      --enable-parser=opus --enable-parser=vorbis --enable-parser=aac \
-      --enable-protocol=file --enable-protocol=pipe \
+      --enable-parser=opus --enable-parser=vorbis --enable-parser=aac --enable-parser=mpegaudio \
+      --enable-protocol=file --enable-protocol=pipe --enable-protocol=subfile \
       --enable-libmp3lame --enable-swresample --enable-gpl \
       --enable-static --disable-shared \
       --extra-cflags="-I/opt/lame/include" --extra-ldflags="-L/opt/lame/lib -static" \

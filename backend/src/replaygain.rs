@@ -23,6 +23,40 @@ impl ReplayGain {
     }
 }
 
+/// Stream-decode a file into the meter. Only one packet and one frame are alive at a time.
+/// `None` if the file is silent or too short to measure.
+///
+/// `audio_offset` is where the ID3v2 tag ends. libav loads embedded artwork whole, so the
+/// tag is skipped with the `subfile` protocol to keep memory independent of cover size.
+pub fn measure_file(path: &std::path::Path, audio_offset: u64) -> Result<Option<ReplayGain>, Box<dyn std::error::Error + Send + Sync>> {
+    use ffmpeg_the_third as ffmpeg;
+    ffmpeg::init()?;
+
+    let url = format!("subfile,,start,{audio_offset},end,0,,:{}", path.display());
+    let mut ictx = ffmpeg::format::input(&url)?;
+    let stream = ictx.streams().best(ffmpeg::media::Type::Audio).ok_or("no audio stream")?;
+    let index = stream.index();
+    let mut decoder = ffmpeg::codec::Context::from_parameters(stream.parameters())?.decoder().audio()?;
+    let mut meter = Meter::new(decoder.ch_layout().channels() as u32, decoder.rate())?;
+    let mut frame = ffmpeg::frame::Audio::empty();
+
+    for packet in ictx.packets() {
+        let (stream, packet) = packet?;
+        if stream.index() != index {
+            continue;
+        }
+        decoder.send_packet(&packet)?;
+        while decoder.receive_frame(&mut frame).is_ok() {
+            meter.push(&frame)?;
+        }
+    }
+    decoder.send_eof()?;
+    while decoder.receive_frame(&mut frame).is_ok() {
+        meter.push(&frame)?;
+    }
+    Ok(meter.finish()?)
+}
+
 /// Measures integrated loudness and sample peak over planar frames fed during transcode.
 pub struct Meter(EbuR128);
 

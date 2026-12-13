@@ -1,3 +1,4 @@
+mod backfill;
 mod config;
 mod lyrics;
 mod replaygain;
@@ -30,6 +31,10 @@ async fn main() {
         .init();
 
     let config = config::Config::from_env();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("backfill-replaygain") {
+        std::process::exit(backfill::cli(config, &args[1..]).await);
+    }
     let bind_addr = config.bind_addr;
     let state = AppState::new(config);
 

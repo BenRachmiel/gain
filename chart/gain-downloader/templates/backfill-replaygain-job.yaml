@@ -1,0 +1,72 @@
+{{- with .Values.backfillReplayGain }}
+{{- if .enabled }}
+# One-off ReplayGain backfill. A plain Job, not a Helm hook: hooks would rerun it on every upgrade.
+# It is idempotent (files that already have REPLAYGAIN_TRACK_GAIN are skipped), so rerunning resumes.
+# Jobs are immutable: delete the finished Job (or let ttlSecondsAfterFinished do it) before changing args.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "gain-downloader.fullname" $ }}-backfill-replaygain
+  labels:
+    {{- include "gain-downloader.labels" $ | nindent 4 }}
+spec:
+  backoffLimit: {{ .backoffLimit }}
+  activeDeadlineSeconds: {{ .activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: {{ .ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels:
+        {{- include "gain-downloader.selectorLabels" $ | nindent 8 }}
+        app.kubernetes.io/component: backfill-replaygain
+    spec:
+      restartPolicy: Never
+      {{- if $.Values.imagePullSecrets.existingSecret }}
+      imagePullSecrets:
+        - name: {{ $.Values.imagePullSecrets.existingSecret }}
+      {{- end }}
+      securityContext:
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: backfill
+          image: "{{ required "image.backend.repository is required" $.Values.image.backend.repository }}:{{ $.Values.image.backend.tag }}"
+          imagePullPolicy: {{ $.Values.image.backend.pullPolicy }}
+          args:
+            - backfill-replaygain
+            - --concurrency={{ .concurrency }}
+            {{- if .dryRun }}
+            - --dry-run
+            {{- end }}
+            {{- if .limit }}
+            - --limit={{ .limit }}
+            {{- end }}
+          env:
+            - name: MUSIC_DIR
+              value: /music
+            {{- if .preampScanUrl }}
+            - name: PREAMP_SCAN_URL
+              value: {{ .preampScanUrl | quote }}
+            {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            runAsNonRoot: true
+            runAsGroup: 1000
+          resources:
+            {{- toYaml .resources | nindent 12 }}
+          volumeMounts:
+            - name: music
+              mountPath: /music
+      volumes:
+        - name: music
+          persistentVolumeClaim:
+            {{- if $.Values.persistence.music.existingClaim }}
+            claimName: {{ $.Values.persistence.music.existingClaim }}
+            {{- else }}
+            claimName: {{ include "gain-downloader.fullname" $ }}-music
+            {{- end }}
+{{- end }}
+{{- end }}

@@ -54,3 +54,23 @@ imagePullSecrets:
   existingSecret: ""
 
 extraObjects: []
+
+# One-off Job that writes ReplayGain tags into MP3s that lack them (`music-downloader backfill-replaygain`).
+# Run with dryRun first, read the log, then set dryRun: false. Rerunning resumes where it stopped.
+backfillReplayGain:
+  enabled: false
+  dryRun: true
+  limit: 0 # files to tag per run, 0 = all
+  concurrency: 2
+  preampScanUrl: "" # POSTed once at the end when files were tagged, e.g. http://preamp:4534/admin/scan
+  backoffLimit: 1
+  activeDeadlineSeconds: 86400
+  ttlSecondsAfterFinished: 86400
+  # Measured peak RSS is ~38 MiB at concurrency 1 and 2, independent of file and cover size
+  resources:
+    requests:
+      cpu: 500m
+      memory: 128Mi
+    limits:
+      cpu: 2000m
+      memory: 128Mi
