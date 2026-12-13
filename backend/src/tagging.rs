@@ -1,6 +1,7 @@
 use lofty::config::WriteOptions;
+use crate::replaygain::ReplayGain;
 use lofty::id3::v2::{
-    BinaryFrame, FrameId, Id3v2Tag, SyncTextContentType, SynchronizedTextFrame, TimestampFormat,
+    BinaryFrame, ExtendedTextFrame, FrameId, Id3v2Tag, SyncTextContentType, SynchronizedTextFrame, TimestampFormat,
     UnsynchronizedTextFrame,
 };
 use lofty::prelude::*;
@@ -20,6 +21,7 @@ pub struct TrackTags<'a> {
     pub disc_total: u32,
     /// (text, timestamp_ms) in time order
     pub lyrics: Option<&'a [(String, u32)]>,
+    pub replay_gain: Option<ReplayGain>,
     /// JPEG data
     pub cover: Option<&'a [u8]>,
 }
@@ -35,6 +37,15 @@ pub fn tag_mp3(path: &Path, t: &TrackTags) -> Result<(), Box<dyn std::error::Err
     tag.set_track_total(t.track_total);
     tag.set_disk(t.disc_number);
     tag.set_disk_total(t.disc_total);
+
+    if let Some(rg) = t.replay_gain {
+        for (key, value) in [
+            ("REPLAYGAIN_TRACK_GAIN", rg.gain_text()),
+            ("REPLAYGAIN_TRACK_PEAK", rg.peak_text()),
+        ] {
+            tag.insert(ExtendedTextFrame::new(TextEncoding::UTF8, key.to_string(), value).into());
+        }
+    }
 
     if let Some(lyrics) = t.lyrics {
         // The same lyrics twice: LRC text for players that only read USLT, and SYLT
@@ -141,6 +152,7 @@ mod tests {
             disc_number: 1,
             disc_total: 2,
             lyrics: Some(&lyrics),
+            replay_gain: Some(ReplayGain { gain_db: -6.5449, peak: 0.987654321 }),
             cover: Some(&[0xAB; 100_000]),
         };
         tag_mp3(&path, &tags).unwrap();
@@ -156,7 +168,20 @@ mod tests {
         let ids: Vec<String> = tagged().into_iter().map(|(id, _)| id).collect();
         assert_eq!(
             ids,
-            ["TIT2", "TPE1", "TALB", "TRCK", "TPOS", "USLT", "SYLT", "APIC"]
+            ["TIT2", "TPE1", "TALB", "TRCK", "TPOS", "TXXX", "TXXX", "USLT", "SYLT", "APIC"]
+        );
+    }
+
+    #[test]
+    fn writes_replaygain_txxx() {
+        let txxx: Vec<String> = tagged()
+            .into_iter()
+            .filter(|(id, _)| id == "TXXX")
+            .map(|(_, b)| String::from_utf8(b[1..].to_vec()).unwrap())
+            .collect();
+        assert_eq!(
+            txxx,
+            ["REPLAYGAIN_TRACK_GAIN\0-6.54 dB", "REPLAYGAIN_TRACK_PEAK\00.987654"]
         );
     }
 

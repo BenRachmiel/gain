@@ -245,7 +245,7 @@ async fn process_track(state: &AppState, job_id: &str, track: &Track, target_dir
     match transcode::download_and_transcode(state, &download_url, &mp3_path, job_id, idx, duration_s)
         .await
     {
-        Ok(()) => {
+        Ok(replay_gain) => {
             state
                 .emit(
                     "track_update",
@@ -266,6 +266,7 @@ async fn process_track(state: &AppState, job_id: &str, track: &Track, target_dir
                 disc_number: disc,
                 disc_total: total_discs,
                 lyrics: lyrics.as_deref(),
+                replay_gain,
                 cover: cover_data.map(Vec::as_slice),
             };
             if let Err(e) = crate::tagging::tag_mp3(&mp3_path, &tags) {

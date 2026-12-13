@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use crate::replaygain::{Meter, ReplayGain};
 use crate::state::AppState;
 
 /// Stream FLAC download to a temp file, then transcode to MP3 320k writing directly to `mp3_path`.
@@ -10,7 +11,7 @@ pub async fn download_and_transcode(
     job_id: &str,
     track_index: u32,
     duration_s: u64,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<Option<ReplayGain>, Box<dyn std::error::Error + Send + Sync>> {
     let resp = state
         .http_client
         .get(url)
@@ -77,7 +78,7 @@ fn transcode_flac_to_mp3(
     track_index: u32,
     state: &AppState,
     rt: &tokio::runtime::Handle,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<Option<ReplayGain>, Box<dyn std::error::Error + Send + Sync>> {
     use ffmpeg_the_third as ffmpeg;
     ffmpeg::init().map_err(|e| format!("ffmpeg init: {e}"))?;
 
@@ -142,7 +143,7 @@ fn do_transcode(
     track_index: u32,
     state: &AppState,
     rt: &tokio::runtime::Handle,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<Option<ReplayGain>, Box<dyn std::error::Error + Send + Sync>> {
     use ffmpeg_the_third as ffmpeg;
 
     let mut ictx = ffmpeg::format::input(input_path)?;
@@ -211,6 +212,7 @@ fn do_transcode(
 
     let duration_us = duration_s * 1_000_000;
     let mut last_transcode_pct: i32 = -1;
+    let mut meter = Meter::new(enc_channels as u32, enc_rate)?;
     let mut fifo = PlanarFifo::new(enc_channels, bytes_per_sample);
     let mut pts_counter: i64 = 0;
     let mut decoded_frame = ffmpeg::frame::Audio::empty();
@@ -227,6 +229,7 @@ fn do_transcode(
         while decoder.receive_frame(&mut decoded_frame).is_ok() {
             let mut resampled = ffmpeg::frame::Audio::empty();
             resampler.run(&decoded_frame, &mut resampled)?;
+            meter.push(&resampled)?;
             fifo.push(&resampled);
             encode_from_fifo(
                 &mut fifo, &mut encoder, &mut encoded_packet, &mut octx,
@@ -242,6 +245,7 @@ fn do_transcode(
     while decoder.receive_frame(&mut decoded_frame).is_ok() {
         let mut resampled = ffmpeg::frame::Audio::empty();
         resampler.run(&decoded_frame, &mut resampled)?;
+        meter.push(&resampled)?;
         fifo.push(&resampled);
         encode_from_fifo(
             &mut fifo, &mut encoder, &mut encoded_packet, &mut octx,
@@ -270,7 +274,7 @@ fn do_transcode(
     }
 
     octx.write_trailer()?;
-    Ok(())
+    Ok(meter.finish()?)
 }
 
 #[allow(clippy::too_many_arguments)]

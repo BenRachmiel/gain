@@ -1,5 +1,6 @@
 mod config;
 mod lyrics;
+mod replaygain;
 mod routes;
 mod sources;
 mod state;
