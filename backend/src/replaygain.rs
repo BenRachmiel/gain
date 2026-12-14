@@ -23,6 +23,11 @@ impl ReplayGain {
     }
 }
 
+/// Corrupt packets skipped before a file counts as unreadable. Rips often carry a few bad
+/// frames; ffmpeg's CLI drops them the same way, and a handful of 26 ms frames cannot move
+/// integrated loudness.
+const MAX_BAD_PACKETS: usize = 32;
+
 /// Stream-decode a file into the meter. Only one packet and one frame are alive at a time.
 /// `None` if the file is silent or too short to measure.
 ///
@@ -39,13 +44,17 @@ pub fn measure_file(path: &std::path::Path, audio_offset: u64) -> Result<Option<
     let mut decoder = ffmpeg::codec::Context::from_parameters(stream.parameters())?.decoder().audio()?;
     let mut meter = Meter::new(decoder.ch_layout().channels() as u32, decoder.rate())?;
     let mut frame = ffmpeg::frame::Audio::empty();
+    let mut bad_packets = 0;
 
     for packet in ictx.packets() {
         let (stream, packet) = packet?;
         if stream.index() != index {
             continue;
         }
-        decoder.send_packet(&packet)?;
+        match decoder.send_packet(&packet) {
+            Err(ffmpeg::Error::InvalidData) if bad_packets < MAX_BAD_PACKETS => bad_packets += 1,
+            r => r?,
+        }
         while decoder.receive_frame(&mut frame).is_ok() {
             meter.push(&frame)?;
         }
@@ -139,5 +148,22 @@ mod tests {
     #[test]
     fn silence_has_no_gain() {
         assert_eq!(measure(&vec![0.0; 48_000 * 2]), None);
+    }
+
+    fn testdata(name: &str) -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata").join(name)
+    }
+
+    // Same 4 s sine as clean.mp3, with one frame header corrupted ("Header missing" in libav)
+    #[test]
+    fn skips_a_corrupt_packet_and_measures_the_rest() {
+        let clean = measure_file(&testdata("clean.mp3"), 0).unwrap().unwrap();
+        let bad = measure_file(&testdata("one-bad-packet.mp3"), 0).unwrap().unwrap();
+        assert!((clean.gain_db - bad.gain_db).abs() < 0.1, "{} vs {}", clean.gain_db, bad.gain_db);
+    }
+
+    #[test]
+    fn a_missing_file_is_an_error() {
+        assert!(measure_file(&testdata("nope.mp3"), 0).is_err());
     }
 }
