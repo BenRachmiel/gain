@@ -115,7 +115,7 @@ pub async fn cli(config: Config, args: &[String]) -> i32 {
     let mut code = i32::from(failed > 0);
     if tagged > 0 {
         if let Some(url) = &config.preamp_scan_url {
-            let sent = reqwest::Client::new().post(url).send().await.and_then(|r| r.error_for_status());
+            let sent = crate::util::preamp_scan(&reqwest::Client::new(), url).send().await.and_then(|r| r.error_for_status());
             if let Err(e) = sent {
                 tracing::error!("preamp scan trigger failed: {e}");
                 code = 1;

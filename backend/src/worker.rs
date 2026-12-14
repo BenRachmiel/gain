@@ -173,7 +173,8 @@ async fn process_job(state: &AppState, job_id: &str) {
     state.log(format!("Finished: {artist} — {album}")).await;
 
     if let Some(url) = &state.config.preamp_scan_url {
-        if let Err(e) = state.http_client.post(url).send().await {
+        let sent = util::preamp_scan(&state.http_client, url).send().await.and_then(|r| r.error_for_status());
+        if let Err(e) = sent {
             tracing::warn!(job_id, "Preamp scan trigger failed: {e}");
         }
     }
